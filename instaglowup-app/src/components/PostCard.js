@@ -1,0 +1,169 @@
+'use client';
+
+import { useState } from 'react';
+import Image from 'next/image';
+import { useSession } from 'next-auth/react';
+
+export default function PostCard({ post }) {
+  const { data: session } = useSession();
+  
+  // State for interactions
+  const [likes, setLikes] = useState(post.likes || 0);
+  const [comments, setComments] = useState(post.comments || []);
+  const [commentText, setCommentText] = useState('');
+  const [isLikeAnimating, setIsLikeAnimating] = useState(false);
+  
+  // State for Follow Button
+  const [isFollowing, setIsFollowing] = useState(false);
+
+  // Safely get user data (handle if populated or just ID)
+  const postUser = post.user || {};
+  const userName = postUser.name || "Unknown User";
+  const userImage = postUser.image || "";
+  
+  // Check if current user owns this post
+  const isOwner = session?.user?.id === postUser._id;
+
+  // Handle Like
+  async function handleLike() {
+    setLikes(prev => prev + 1);
+    setIsLikeAnimating(true);
+    setTimeout(() => setIsLikeAnimating(false), 300);
+
+    await fetch('/api/posts/interact', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ postId: post._id, action: 'like' })
+    });
+  }
+
+  // Handle Comment
+  async function handleComment(e) {
+    e.preventDefault();
+    if (!commentText.trim()) return;
+
+    const textToSend = commentText;
+    setCommentText('');
+
+    try {
+      const res = await fetch('/api/posts/interact', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+            postId: post._id, 
+            action: 'comment', 
+            text: textToSend,
+            userId: session?.user?.id 
+        })
+      });
+      
+      const data = await res.json();
+      if (data.success) {
+        setComments(data.data.comments);
+      }
+    } catch (error) {
+      console.error('Comment failed');
+    }
+  }
+
+  // Handle Follow (UI Simulation for now)
+  const handleFollow = () => {
+    setIsFollowing(!isFollowing);
+    // You can add an API call here later to save the "Follow" to the database
+  };
+
+  return (
+    <div className="bg-white border rounded-2xl mb-6 shadow-sm overflow-hidden hover:shadow-md transition-shadow duration-300">
+      
+      {/* 1. Header with Real User Info & Follow Button */}
+      <div className="p-4 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-full overflow-hidden border border-gray-100 relative bg-gray-100">
+                 {userImage ? (
+                     <Image src={userImage} alt={userName} fill className="object-cover" />
+                 ) : (
+                     <div className="w-full h-full flex items-center justify-center text-lg">👤</div>
+                 )}
+            </div>
+            <div className="flex flex-col">
+                <span className="font-bold text-sm text-gray-900">{userName}</span>
+                <span className="text-xs text-gray-500">Original Audio</span>
+            </div>
+        </div>
+
+        {/* REPLACEMENT: Follow Button (Only visible if NOT owner) */}
+        {!isOwner && (
+            <button 
+                onClick={handleFollow}
+                className={`text-sm font-semibold px-4 py-1.5 rounded-lg transition-all ${
+                    isFollowing 
+                    ? 'bg-gray-100 text-gray-800 border border-gray-300' 
+                    : 'bg-blue-500 text-white hover:bg-blue-600 shadow-sm'
+                }`}
+            >
+                {isFollowing ? 'Following' : 'Follow'}
+            </button>
+        )}
+      </div>
+
+      {/* 2. Image */}
+      <div className="relative aspect-square w-full bg-black/5" onDoubleClick={handleLike}>
+        <Image src={post.imageUrl} alt="Post" fill className="object-cover" />
+        <div className={`absolute inset-0 flex items-center justify-center pointer-events-none transition-opacity duration-300 ${isLikeAnimating ? 'opacity-100' : 'opacity-0'}`}>
+            <span className="text-white text-9xl drop-shadow-2xl animate-bounce">❤️</span>
+        </div>
+      </div>
+
+      {/* 3. Actions */}
+      <div className="p-4">
+        <div className="flex gap-4 mb-3 text-2xl">
+            <button onClick={handleLike} className="hover:scale-110 transition-transform active:scale-90">
+                ❤️
+            </button>
+            <button className="hover:scale-110 transition-transform active:scale-90">
+                💬
+            </button>
+            <button className="ml-auto hover:scale-110 transition-transform">
+                ✈️
+            </button>
+        </div>
+        
+        <p className="font-bold text-sm mb-2">{likes} likes</p>
+        
+        <div className="mb-2">
+            <span className="font-bold text-sm mr-2">{userName}</span>
+            <span className="text-sm text-gray-800">{post.caption}</span>
+        </div>
+
+        {/* Comments Preview */}
+        {comments.length > 0 && (
+            <div className="space-y-1 mb-3">
+                {comments.slice(0, 2).map((c, i) => (
+                    <div key={i} className="text-sm text-gray-700">
+                        <span className="font-bold text-xs mr-2">User</span>
+                        {c.text}
+                    </div>
+                ))}
+                {comments.length > 2 && <p className="text-xs text-gray-400 cursor-pointer">View all comments</p>}
+            </div>
+        )}
+        
+        {/* Add Comment Input */}
+        {session && (
+            <form onSubmit={handleComment} className="flex gap-2 mt-2 pt-2 border-t">
+                <input 
+                    type="text" 
+                    placeholder="Add a comment..." 
+                    className="flex-1 text-sm outline-none bg-transparent"
+                    value={commentText}
+                    onChange={(e) => setCommentText(e.target.value)}
+                />
+                <button type="submit" className="text-blue-500 font-semibold text-sm disabled:opacity-50" disabled={!commentText}>
+                    Post
+                </button>
+            </form>
+        )}
+      </div>
+    </div>
+  );
+}
