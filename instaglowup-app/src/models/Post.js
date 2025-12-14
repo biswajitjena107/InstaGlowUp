@@ -7,6 +7,11 @@ const PostSchema = new mongoose.Schema({
     ref: 'User',
     required: true,
   },
+  category: { 
+    type: String, 
+    enum: ['personal', 'family', 'nature', 'science', 'techno', 'drawing', 'other'],
+    default: 'personal' 
+  },
   imageUrl: {
     type: String,
     required: [true, 'Please provide an image URL.'],

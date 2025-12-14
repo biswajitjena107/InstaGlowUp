@@ -1,27 +1,62 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Image from 'next/image';
 import { useSession } from 'next-auth/react';
 
 export default function PostCard({ post }) {
   const { data: session } = useSession();
   
-  // State for interactions
+  // Data extraction
+  const postUser = post.user || {};
+  const userName = postUser.name || "Unknown User";
+  const userImage = postUser.image || "";
+
+  // Interaction State
   const [likes, setLikes] = useState(post.likes || 0);
   const [comments, setComments] = useState(post.comments || []);
   const [commentText, setCommentText] = useState('');
   const [isLikeAnimating, setIsLikeAnimating] = useState(false);
   
-  // State for Follow Button
+  // --- NEW FOLLOW LOGIC START ---
   const [isFollowing, setIsFollowing] = useState(false);
+  const [loadingFollow, setLoadingFollow] = useState(false);
 
-  // Safely get user data (handle if populated or just ID)
-  const postUser = post.user || {};
-  const userName = postUser.name || "Unknown User";
-  const userImage = postUser.image || "";
-  
-  // Check if current user owns this post
+  // Check if we are already following this user when the post loads
+  useEffect(() => {
+    // We check if the current logged-in user's ID is inside the post author's "followers" list
+    if (session?.user?.id && postUser.followers && postUser.followers.includes(session.user.id)) {
+      setIsFollowing(true);
+    }
+  }, [session, postUser.followers]);
+
+  const handleFollow = async () => {
+    if (!session) return alert("Please login to follow!");
+    
+    // 1. Optimistic UI Update (Update screen instantly before API finishes)
+    const newStatus = !isFollowing;
+    setIsFollowing(newStatus);
+    setLoadingFollow(true);
+
+    try {
+        // 2. Call the API
+        await fetch('/api/users/follow', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ 
+                targetUserId: postUser._id, 
+                action: newStatus ? 'follow' : 'unfollow' 
+            })
+        });
+    } catch (error) {
+        console.error("Follow failed", error);
+        setIsFollowing(!newStatus); // Revert button if it failed
+    } finally {
+        setLoadingFollow(false);
+    }
+  };
+  // --- NEW FOLLOW LOGIC END ---
+
   const isOwner = session?.user?.id === postUser._id;
 
   // Handle Like
@@ -30,11 +65,15 @@ export default function PostCard({ post }) {
     setIsLikeAnimating(true);
     setTimeout(() => setIsLikeAnimating(false), 300);
 
-    await fetch('/api/posts/interact', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ postId: post._id, action: 'like' })
-    });
+    try {
+        await fetch('/api/posts/interact', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ postId: post._id, action: 'like' })
+        });
+    } catch (e) {
+        console.error("Like failed", e);
+    }
   }
 
   // Handle Comment
@@ -66,12 +105,6 @@ export default function PostCard({ post }) {
     }
   }
 
-  // Handle Follow (UI Simulation for now)
-  const handleFollow = () => {
-    setIsFollowing(!isFollowing);
-    // You can add an API call here later to save the "Follow" to the database
-  };
-
   return (
     <div className="bg-white border rounded-2xl mb-6 shadow-sm overflow-hidden hover:shadow-md transition-shadow duration-300">
       
@@ -80,7 +113,13 @@ export default function PostCard({ post }) {
         <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-full overflow-hidden border border-gray-100 relative bg-gray-100">
                  {userImage ? (
-                     <Image src={userImage} alt={userName} fill className="object-cover" />
+                     <Image 
+                        src={userImage} 
+                        alt={userName} 
+                        fill 
+                        className="object-cover"
+                        unoptimized={true} 
+                     />
                  ) : (
                      <div className="w-full h-full flex items-center justify-center text-lg">👤</div>
                  )}
@@ -91,14 +130,15 @@ export default function PostCard({ post }) {
             </div>
         </div>
 
-        {/* REPLACEMENT: Follow Button (Only visible if NOT owner) */}
+        {/* Follow Button (Only visible if NOT owner) */}
         {!isOwner && (
             <button 
                 onClick={handleFollow}
-                className={`text-sm font-semibold px-4 py-1.5 rounded-lg transition-all ${
+                disabled={loadingFollow}
+                className={`text-xs font-bold px-4 py-2 rounded-full transition-all ${
                     isFollowing 
                     ? 'bg-gray-100 text-gray-800 border border-gray-300' 
-                    : 'bg-blue-500 text-white hover:bg-blue-600 shadow-sm'
+                    : 'bg-blue-500 text-white hover:bg-blue-600 shadow-sm hover:shadow'
                 }`}
             >
                 {isFollowing ? 'Following' : 'Follow'}
@@ -108,7 +148,15 @@ export default function PostCard({ post }) {
 
       {/* 2. Image */}
       <div className="relative aspect-square w-full bg-black/5" onDoubleClick={handleLike}>
-        <Image src={post.imageUrl} alt="Post" fill className="object-cover" />
+        <Image 
+            src={post.imageUrl} 
+            alt="Post" 
+            fill 
+            className="object-cover" 
+            unoptimized={true}   
+        />
+        
+        {/* Like Animation Heart */}
         <div className={`absolute inset-0 flex items-center justify-center pointer-events-none transition-opacity duration-300 ${isLikeAnimating ? 'opacity-100' : 'opacity-0'}`}>
             <span className="text-white text-9xl drop-shadow-2xl animate-bounce">❤️</span>
         </div>
@@ -116,14 +164,14 @@ export default function PostCard({ post }) {
 
       {/* 3. Actions */}
       <div className="p-4">
-        <div className="flex gap-4 mb-3 text-2xl">
-            <button onClick={handleLike} className="hover:scale-110 transition-transform active:scale-90">
+        <div className="flex gap-4 mb-3 text-2xl text-gray-700">
+            <button onClick={handleLike} className="hover:text-red-500 hover:scale-110 transition-transform active:scale-90">
                 ❤️
             </button>
-            <button className="hover:scale-110 transition-transform active:scale-90">
+            <button className="hover:text-blue-500 hover:scale-110 transition-transform active:scale-90">
                 💬
             </button>
-            <button className="ml-auto hover:scale-110 transition-transform">
+            <button className="ml-auto hover:text-green-500 hover:scale-110 transition-transform">
                 ✈️
             </button>
         </div>

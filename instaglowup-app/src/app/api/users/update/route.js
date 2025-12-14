@@ -1,27 +1,36 @@
 import { NextResponse } from 'next/server';
 import dbConnect from '@/lib/dbConnect';
-import User from '@/models/User'; // Ensure you have a User model!
+import User from '@/models/User';
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/config/auth";
 
 export async function PUT(request) {
+  await dbConnect();
+  
+  // 1. Check Security (Is user logged in?)
+  const session = await getServerSession(authOptions);
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
   try {
-    await dbConnect();
-    const session = await getServerSession(authOptions);
-    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
     const body = await request.json();
-    const { image, name } = body;
+    const { image, name } = body; // We accept Image OR Name updates
 
-    // Update the logged-in user's profile
+    const updateData = {};
+    if (image) updateData.image = image;
+    if (name) updateData.name = name;
+
+    // 2. Update the Database
     const updatedUser = await User.findByIdAndUpdate(
-        session.user.id, 
-        { image: image }, 
-        { new: true }
+      session.user.id,
+      updateData,
+      { new: true } // Return the updated user data
     );
 
     return NextResponse.json({ success: true, data: updatedUser });
+
   } catch (error) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }
