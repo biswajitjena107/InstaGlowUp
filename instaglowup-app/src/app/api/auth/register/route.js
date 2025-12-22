@@ -22,12 +22,17 @@ export async function POST(request) {
     // Encrypt password
     const hashedPassword = await bcrypt.hash(password, 10);
 
-    // Create User (Explicitly saving the NAME)
+    // --- THE FIX: Auto-generate a random username ---
+    // Example: biswajit@gmail.com -> biswajit + 492 -> username: "biswajit492"
+    const autoUsername = email.split('@')[0] + Math.floor(Math.random() * 10000);
+
+    // Create User (Now includes the auto-generated username)
     const user = await User.create({
-      name: name, // <--- This was likely missing or not matching the frontend input
+      name: name,
       email: email,
       password: hashedPassword,
-      image: "", // Start with no image
+      username: autoUsername, // <--- Fixed! Now the database won't complain about "null"
+      image: "", 
       followers: [],
       following: []
     });
@@ -36,6 +41,10 @@ export async function POST(request) {
 
   } catch (error) {
     console.error("Registration Error:", error);
+    // If we still get a duplicate error (very rare), tell the user to try again
+    if (error.code === 11000) {
+        return NextResponse.json({ error: "Username taken, please try again." }, { status: 400 });
+    }
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }

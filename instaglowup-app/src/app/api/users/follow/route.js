@@ -1,38 +1,53 @@
 import { NextResponse } from 'next/server';
+import { getServerSession } from 'next-auth'; // or your auth config path
+import { authOptions } from '@/config/auth'; // make sure path is correct
 import dbConnect from '@/lib/dbConnect';
 import User from '@/models/User';
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/config/auth";
 
-export async function POST(request) {
-  await dbConnect();
-  const session = await getServerSession(authOptions);
-
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
+export async function POST(req) {
   try {
-    const { targetUserId, action } = await request.json(); // action = 'follow' or 'unfollow'
-    const currentUserId = session.user.id;
+    await dbConnect();
+    const session = await getServerSession(authOptions);
+    
+    if (!session) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const { targetUserId } = await req.json();
+    const currentUserId = session.user.id; // Ensure your session provides the ID
 
     if (targetUserId === currentUserId) {
-      return NextResponse.json({ error: "Cannot follow yourself" }, { status: 400 });
+      return NextResponse.json({ error: "You cannot follow yourself" }, { status: 400 });
     }
 
-    if (action === 'follow') {
-      // 1. Add YOU to THEIR followers list
-      await User.findByIdAndUpdate(targetUserId, { $addToSet: { followers: currentUserId } });
-      // 2. Add THEM to YOUR following list
-      await User.findByIdAndUpdate(currentUserId, { $addToSet: { following: targetUserId } });
+    const currentUser = await User.findById(currentUserId);
+    const targetUser = await User.findById(targetUserId);
+
+    if (!targetUser) {
+      return NextResponse.json({ error: "User not found" }, { status: 404 });
+    }
+
+    // --- THE TOGGLE LOGIC ---
+    const isFollowing = currentUser.following.includes(targetUserId);
+
+    if (isFollowing) {
+      // UNFOLLOW: Remove from both lists
+      currentUser.following = currentUser.following.filter(id => id.toString() !== targetUserId);
+      targetUser.followers = targetUser.followers.filter(id => id.toString() !== currentUserId);
+      await currentUser.save();
+      await targetUser.save();
+      return NextResponse.json({ message: "Unfollowed successfully", isFollowing: false });
     } else {
-      // Unfollow logic (Remove)
-      await User.findByIdAndUpdate(targetUserId, { $pull: { followers: currentUserId } });
-      await User.findByIdAndUpdate(currentUserId, { $pull: { following: targetUserId } });
+      // FOLLOW: Add to both lists
+      currentUser.following.push(targetUserId);
+      targetUser.followers.push(currentUserId);
+      await currentUser.save();
+      await targetUser.save();
+      return NextResponse.json({ message: "Followed successfully", isFollowing: true });
     }
 
-    return NextResponse.json({ success: true });
   } catch (error) {
+    console.error("Follow Error:", error);
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }

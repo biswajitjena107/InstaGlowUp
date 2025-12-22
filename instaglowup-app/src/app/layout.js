@@ -25,10 +25,10 @@ export default function RootLayout({ children }) {
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >
         <Providers>
-        <Navbar />
+          <Navbar />
           {children}
         </Providers>
-        
+
       </body>
     </html>
   );
